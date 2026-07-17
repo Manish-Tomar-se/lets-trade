@@ -32,7 +32,9 @@ export default function StockChart({ symbol }: StockChartProps) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
+  let active = true;
+
+  const fetchChartData = () => {
     fetch(`/api/stock/candle?symbol=${symbol}`)
       .then((r) => r.json())
       .then((d) => {
@@ -46,10 +48,17 @@ export default function StockChart({ symbol }: StockChartProps) {
       .catch(() => {
         if (active) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [symbol]);
+  };
+
+  fetchChartData();
+  
+  const interval = setInterval(fetchChartData, 30000);
+
+  return () => {
+    active = false;
+    clearInterval(interval);
+  };
+}, [symbol]);
 
   if (loading) {
     return (

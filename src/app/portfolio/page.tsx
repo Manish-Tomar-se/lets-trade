@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 
-interface PortfolioItem {
+interface HoldingItem {
   _id: string;
   symbol: string;
-  buyPrice: number;
   quantity: number;
-  buyDate: string;
+  avgBuyPrice: number;
 }
 
 interface StockPrice {
@@ -14,29 +14,28 @@ interface StockPrice {
 }
 
 export default function PortfolioPage() {
-  const [portfolio, setPortfolio] = useState<PortfolioItem[]>([]);
+  const { data: session } = useSession();
+  const [portfolio, setPortfolio] = useState<HoldingItem[]>([]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
-  const [symbol, setSymbol] = useState("");
-  const [buyPrice, setBuyPrice] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetchPortfolio();
-  }, []);
+    if (session?.user?.email) {
+      fetchPortfolio();
+    } else {
+      setLoading(false);
+    }
+  }, [session?.user?.email]);
 
   const fetchPortfolio = async () => {
     try {
-      const res = await fetch("/api/portfolio");
+      const res = await fetch(`/api/holdings?userId=${session?.user?.email}`);
       const data = await res.json();
       if (Array.isArray(data)) {
         setPortfolio(data);
         setLoading(false);
 
-        // Fetch price quotes in parallel
-        data.forEach(async (item: PortfolioItem) => {
+        data.forEach(async (item: HoldingItem) => {
           const resPrice = await fetch(`/api/stock?symbol=${item.symbol}`);
           const price: StockPrice = await resPrice.json();
           if (price && price.c) {
@@ -51,54 +50,19 @@ export default function PortfolioPage() {
     }
   };
 
-  const addStock = async () => {
-    if (!symbol || !buyPrice || !quantity) return;
-    setError("");
-    setAdding(true);
-    try {
-      const res = await fetch("/api/portfolio", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          symbol: symbol.toUpperCase().trim(),
-          buyPrice: parseFloat(buyPrice),
-          quantity: parseInt(quantity),
-        }),
-      });
-      const data = await res.json();
-      if (data && !data.error) {
-        setSymbol("");
-        setBuyPrice("");
-        setQuantity("");
-        fetchPortfolio();
-      } else {
-        setError(data.error || "Failed to add transaction. Try again.");
-      }
-    } catch (err) {
-      setError("An error occurred while adding the asset.");
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  const removeStock = async (id: string) => {
-    try {
-      await fetch("/api/portfolio", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      });
-      setPortfolio((prev) => prev.filter((item) => item._id !== id));
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const totalInvested = portfolio.reduce((sum, item) => sum + item.buyPrice * item.quantity, 0);
-  const totalCurrent = portfolio.reduce((sum, item) => sum + (prices[item.symbol] || item.buyPrice) * item.quantity, 0);
+  const totalInvested = portfolio.reduce((sum, item) => sum + item.avgBuyPrice * item.quantity, 0);
+  const totalCurrent = portfolio.reduce((sum, item) => sum + (prices[item.symbol] || item.avgBuyPrice) * item.quantity, 0);
   const totalPnL = totalCurrent - totalInvested;
   const totalPnLPercent = totalInvested > 0 ? (totalPnL / totalInvested) * 100 : 0;
   const isPnlPositive = totalPnL >= 0;
+
+  if (!session) {
+    return (
+      <main className="max-w-5xl mx-auto px-6 py-16 text-center">
+        <p className="text-slate-400 text-sm">Log in to view your portfolio holdings.</p>
+      </main>
+    );
+  }
 
   return (
     <main className="max-w-5xl mx-auto px-6 py-12 animate-fade-in">
@@ -107,7 +71,7 @@ export default function PortfolioPage() {
         <h1 className="text-3xl font-extrabold tracking-tight text-white flex items-center gap-2 mb-1">
           💼 Portfolio Holdings
         </h1>
-        <p className="text-slate-400 text-sm">Review, evaluate, and track purchase histories for your asset allocations.</p>
+        <p className="text-slate-400 text-sm">Holdings built from your paper trades.</p>
       </div>
 
       {/* Summary Cards Grid */}
@@ -129,8 +93,8 @@ export default function PortfolioPage() {
         </div>
 
         <div className={`glass-card rounded-2xl p-6 shadow-md border ${
-          isPnlPositive 
-            ? "border-emerald-500/20 hover:border-emerald-500/30" 
+          isPnlPositive
+            ? "border-emerald-500/20 hover:border-emerald-500/30"
             : "border-rose-500/20 hover:border-rose-500/30"
         }`}>
           <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-2">Total Profit / Loss</p>
@@ -138,60 +102,12 @@ export default function PortfolioPage() {
             {isPnlPositive ? "+" : ""}${totalPnL.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </p>
           <span className={`text-xs font-bold px-2 py-0.5 rounded-full inline-block mt-3 border ${
-            isPnlPositive 
-              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" 
+            isPnlPositive
+              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
               : "bg-rose-500/10 text-rose-400 border-rose-500/20"
           }`}>
             {isPnlPositive ? "▲" : "▼"} {Math.abs(totalPnLPercent).toFixed(2)}%
           </span>
-        </div>
-      </div>
-
-      {/* Add Stock Form */}
-      <div className="glass-card rounded-2xl p-6 border-slate-800/80 shadow-lg mb-10">
-        <h2 className="text-lg font-bold text-white tracking-tight mb-4 flex items-center gap-1.5">
-          <span>➕</span> Add New Holdings Transaction
-        </h2>
-        {error && (
-          <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 px-4 py-2.5 rounded-xl text-xs mb-4">
-            ⚠️ {error}
-          </div>
-        )}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="flex-1 min-w-[150px]">
-            <input
-              type="text"
-              placeholder="Symbol (e.g. AAPL)"
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl bg-slate-950/50 text-white border border-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 text-sm transition"
-            />
-          </div>
-          <div className="w-full sm:w-40">
-            <input
-              type="number"
-              placeholder="Buy Price"
-              value={buyPrice}
-              onChange={(e) => setBuyPrice(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl bg-slate-950/50 text-white border border-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 text-sm transition"
-            />
-          </div>
-          <div className="w-full sm:w-32">
-            <input
-              type="number"
-              placeholder="Quantity"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl bg-slate-950/50 text-white border border-slate-800 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 text-sm transition"
-            />
-          </div>
-          <button
-            onClick={addStock}
-            disabled={adding}
-            className="px-6 py-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 rounded-xl font-bold text-sm text-white shadow-md shadow-emerald-950/20 transition disabled:opacity-50 flex items-center justify-center min-w-[80px] cursor-pointer"
-          >
-            {adding ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : "Add Asset"}
-          </button>
         </div>
       </div>
 
@@ -204,16 +120,14 @@ export default function PortfolioPage() {
           ))}
         </div>
       ) : portfolio.length === 0 ? (
-        /* Empty State */
         <div className="glass-card rounded-2xl p-10 py-16 text-center border-slate-850/80 max-w-md mx-auto shadow-md">
           <div className="text-4xl mb-4">📭</div>
-          <h3 className="text-lg font-bold text-white mb-2">No assets in portfolio</h3>
+          <h3 className="text-lg font-bold text-white mb-2">No holdings yet</h3>
           <p className="text-slate-400 text-xs max-w-xs mx-auto">
-            Input asset purchase quotes in the fields above to monitor profit, loss, and holdings valuations.
+            Buy a stock from its detail page to see it show up here.
           </p>
         </div>
       ) : (
-        /* Holdings Table */
         <div className="glass-card rounded-2xl border-slate-800/80 shadow-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
@@ -224,14 +138,13 @@ export default function PortfolioPage() {
                   <th className="text-right px-6 py-4">Average Buy Price</th>
                   <th className="text-right px-6 py-4">Current Price</th>
                   <th className="text-right px-6 py-4">Total Profit & Loss</th>
-                  <th className="text-center px-6 py-4">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {portfolio.map((item) => {
-                  const current = prices[item.symbol] || item.buyPrice;
-                  const pnl = (current - item.buyPrice) * item.quantity;
-                  const pnlPercent = ((current - item.buyPrice) / item.buyPrice) * 100;
+                  const current = prices[item.symbol] || item.avgBuyPrice;
+                  const pnl = (current - item.avgBuyPrice) * item.quantity;
+                  const pnlPercent = ((current - item.avgBuyPrice) / item.avgBuyPrice) * 100;
                   const isPositive = pnl >= 0;
 
                   return (
@@ -239,7 +152,7 @@ export default function PortfolioPage() {
                       <td className="px-6 py-4 font-bold text-white tracking-tight">{item.symbol}</td>
                       <td className="px-6 py-4 text-right font-medium text-slate-200">{item.quantity}</td>
                       <td className="px-6 py-4 text-right text-slate-300">
-                        ${item.buyPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ${item.avgBuyPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="px-6 py-4 text-right text-slate-300">
                         ${current.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -249,14 +162,6 @@ export default function PortfolioPage() {
                           {isPositive ? "+" : ""}${pnl.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           <span className="text-2xs font-medium opacity-80">({pnlPercent.toFixed(2)}%)</span>
                         </span>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <button
-                          onClick={() => removeStock(item._id)}
-                          className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500 text-rose-450 hover:text-white border border-rose-500/20 rounded-lg text-xs font-semibold transition cursor-pointer"
-                        >
-                          Remove
-                        </button>
                       </td>
                     </tr>
                   );

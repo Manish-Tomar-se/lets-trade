@@ -4,6 +4,10 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import StockChart from "@/app/components/StockChart";
 import { useStockData } from "@/hooks/useStockData";
+import { useSession } from "next-auth/react";
+import { useWalletContext } from "@/context/WalletContext";
+import TradePanel from "@/app/components/TradePanel";
+
 
 interface StockData {
   c: number;
@@ -45,6 +49,9 @@ export default function StockDetailPage() {
   const [news, setNews] = useState<NewsItem[]>([]);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const { data: session } = useSession();
+  const { balance } = useWalletContext();
 
   useEffect(() => {
     if (!symbolStr) return;
@@ -168,11 +175,10 @@ export default function StockDetailPage() {
 
         <button
           onClick={toggleWatchlist}
-          className={`px-5 py-2.5 rounded-xl font-bold text-xs transition duration-300 border flex items-center gap-1.5 self-start sm:self-auto cursor-pointer ${
-            inWatchlist
+          className={`px-5 py-2.5 rounded-xl font-bold text-xs transition duration-300 border flex items-center gap-1.5 self-start sm:self-auto cursor-pointer ${inWatchlist
               ? "bg-yellow-500/10 text-yellow-400 border-yellow-500/20 hover:bg-yellow-500/20"
               : "bg-emerald-500 hover:bg-emerald-600 text-white border-transparent shadow-md shadow-emerald-950/20"
-          }`}
+            }`}
         >
           <span>{inWatchlist ? "★" : "☆"}</span>
           {inWatchlist ? "In Watchlist" : "Add to Watchlist"}
@@ -193,11 +199,10 @@ export default function StockDetailPage() {
                   ${stock.c.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 <span
-                  className={`text-sm font-bold px-2.5 py-1 rounded-xl flex items-center gap-0.5 border mb-1.5 ${
-                    isPositive
+                  className={`text-sm font-bold px-2.5 py-1 rounded-xl flex items-center gap-0.5 border mb-1.5 ${isPositive
                       ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                       : "bg-rose-500/10 text-rose-400 border-rose-500/20"
-                  }`}
+                    }`}
                 >
                   {isPositive ? "▲" : "▼"} ${Math.abs(stock.d).toFixed(2)} ({Math.abs(stock.dp).toFixed(2)}%)
                 </span>
@@ -224,6 +229,24 @@ export default function StockDetailPage() {
             </div>
           </div>
         )}
+        {/* Trade Panel */}
+        {stock && session && (
+          <TradePanel
+            symbol={symbolStr}
+            currentPrice={stock.c}
+            userId={session.user?.email || ""}
+            walletBalance={balance ?? 0}
+          />
+        )}
+
+        {stock && !session && (
+          <div className="glass-card rounded-2xl p-6 border-slate-800/80 shadow-lg flex items-center justify-center text-center">
+            <p className="text-slate-400 text-sm font-medium">
+              Log in to buy or sell this stock with virtual money.
+            </p>
+          </div>
+        )}
+
 
         {/* Company Profile Details */}
         {company && (

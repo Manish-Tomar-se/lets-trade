@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import WalletBalance from "@/app/components/WalletBalance";
+import AuthButton from "@/app/components/AuthButton";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -47,6 +49,12 @@ export default function Navbar() {
               </Link>
             );
           })}
+        </div>
+
+        {/* Auth */}
+        <div className="flex items-center gap-4">
+          <WalletBalance />
+          <AuthButton />
         </div>
       </div>
     </nav>
