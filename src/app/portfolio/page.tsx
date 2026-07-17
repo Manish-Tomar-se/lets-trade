@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { useWalletContext } from "@/context/WalletContext";
 
 interface HoldingItem {
   _id: string;
@@ -15,9 +16,16 @@ interface StockPrice {
 
 export default function PortfolioPage() {
   const { data: session } = useSession();
+  const { refreshWallet } = useWalletContext();
   const [portfolio, setPortfolio] = useState<HoldingItem[]>([]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+
+  // Sell modal state
+  const [sellTarget, setSellTarget] = useState<HoldingItem | null>(null);
+  const [sellQuantity, setSellQuantity] = useState<number>(1);
+  const [selling, setSelling] = useState(false);
+  const [sellMessage, setSellMessage] = useState("");
 
   useEffect(() => {
     if (session?.user?.email) {
@@ -47,6 +55,58 @@ export default function PortfolioPage() {
       }
     } catch (err) {
       setLoading(false);
+    }
+  };
+
+  const openSellModal = (item: HoldingItem) => {
+    setSellTarget(item);
+    setSellQuantity(1);
+    setSellMessage("");
+  };
+
+  const closeSellModal = () => {
+    setSellTarget(null);
+    setSellMessage("");
+  };
+
+  const confirmSell = async () => {
+    if (!sellTarget || !session?.user?.email) return;
+
+    const currentPrice = prices[sellTarget.symbol] || sellTarget.avgBuyPrice;
+
+    if (sellQuantity > sellTarget.quantity) {
+      setSellMessage(`You only hold ${sellTarget.quantity} shares.`);
+      return;
+    }
+
+    setSelling(true);
+    setSellMessage("");
+
+    try {
+      const res = await fetch("/api/trade/sell", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: session.user.email,
+          symbol: sellTarget.symbol,
+          quantity: sellQuantity,
+          price: currentPrice,
+        }),
+      });
+      const data = await res.json();
+
+      if (data.error) {
+        setSellMessage(data.error);
+      } else {
+        setSellMessage("Sold successfully!");
+        refreshWallet();
+        await fetchPortfolio();
+        setTimeout(() => closeSellModal(), 800);
+      }
+    } catch (err) {
+      setSellMessage("Something went wrong");
+    } finally {
+      setSelling(false);
     }
   };
 
@@ -138,6 +198,7 @@ export default function PortfolioPage() {
                   <th className="text-right px-6 py-4">Average Buy Price</th>
                   <th className="text-right px-6 py-4">Current Price</th>
                   <th className="text-right px-6 py-4">Total Profit & Loss</th>
+                  <th className="text-center px-6 py-4">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -163,11 +224,70 @@ export default function PortfolioPage() {
                           <span className="text-2xs font-medium opacity-80">({pnlPercent.toFixed(2)}%)</span>
                         </span>
                       </td>
+                      <td className="px-6 py-4 text-center">
+                        <button
+                          onClick={() => openSellModal(item)}
+                          className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500 text-rose-450 hover:text-white border border-rose-500/20 rounded-lg text-xs font-semibold transition cursor-pointer"
+                        >
+                          Sell
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Sell Modal */}
+      {sellTarget && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
+          <div className="glass-card rounded-2xl p-6 border-slate-800/80 shadow-2xl max-w-sm w-full">
+            <h3 className="text-lg font-bold text-white mb-1">Sell {sellTarget.symbol}</h3>
+            <p className="text-xs text-slate-400 mb-4">
+              You hold {sellTarget.quantity} shares at ${(prices[sellTarget.symbol] || sellTarget.avgBuyPrice).toFixed(2)} current price
+            </p>
+
+            <label className="text-xs text-slate-500 font-medium mb-1 block">Quantity to sell</label>
+            <input
+              type="number"
+              min={1}
+              max={sellTarget.quantity}
+              value={sellQuantity}
+              onChange={(e) => setSellQuantity(Math.max(1, Math.min(sellTarget.quantity, Number(e.target.value))))}
+              className="w-full bg-slate-900/40 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-200 mb-3 focus:outline-none focus:border-emerald-500/40"
+            />
+
+            <div className="flex justify-between text-sm text-slate-400 mb-4">
+              <span>Total Value</span>
+              <span className="font-bold text-slate-200">
+                ${(sellQuantity * (prices[sellTarget.symbol] || sellTarget.avgBuyPrice)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            {sellMessage && (
+              <p className={`text-xs font-medium mb-3 text-center ${sellMessage.includes("success") ? "text-emerald-400" : "text-rose-400"}`}>
+                {sellMessage}
+              </p>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                onClick={closeSellModal}
+                className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 text-slate-300 hover:bg-slate-700 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmSell}
+                disabled={selling}
+                className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-rose-500 hover:bg-rose-600 text-white transition disabled:opacity-50"
+              >
+                {selling ? "Selling..." : "Confirm Sell"}
+              </button>
+            </div>
           </div>
         </div>
       )}
